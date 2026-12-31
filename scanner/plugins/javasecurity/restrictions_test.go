@@ -80,3 +80,54 @@ func TestAlgorithmRestrictionNames(t *testing.T) {
 		})
 	}
 }
+
+func TestECRestrictions(t *testing.T) {
+	// Java applies EC rules to the key, whatever algorithm uses it.
+	for _, test := range []struct {
+		name       string
+		properties cyclonedx.CryptoAlgorithmProperties
+		rule       string
+		allowed    bool
+	}{
+		{"EC-secp192r1", cyclonedx.CryptoAlgorithmProperties{Curve: "secp192r1"}, "EC keySize < 224", false},
+		{"ECDSA-secp192r1-SHA256", cyclonedx.CryptoAlgorithmProperties{Curve: "secp192r1"}, "EC keySize < 224", false},
+		{"ECDSA-secp192r1", cyclonedx.CryptoAlgorithmProperties{AlgorithmFamily: "ECDSA", EllipticCurve: "secg/secp192r1"}, "EC keySize < 224", false},
+		{"ECDH-secp192r1", cyclonedx.CryptoAlgorithmProperties{Curve: "secp192r1"}, "EC keySize < 224", false},
+		{"ECDHE-secp192r1", cyclonedx.CryptoAlgorithmProperties{Curve: "secp192r1"}, "EC keySize < 224", false},
+		{"SHA256withECDSA", cyclonedx.CryptoAlgorithmProperties{ParameterSetIdentifier: "192"}, "EC keySize < 224", false},
+		{"ECDSA-secp256r1", cyclonedx.CryptoAlgorithmProperties{Curve: "secp256r1"}, "EC keySize < 224", true},
+		{"ECDSA-secp256r1", cyclonedx.CryptoAlgorithmProperties{Curve: "secp256r1"}, "EC", false},
+		{"ECDH-secp256r1", cyclonedx.CryptoAlgorithmProperties{Curve: "secp256r1"}, "ECDSA", true},
+
+		// X25519 and Ed25519 keys are not EC keys in Java, and ECDHE without a curve can use X25519.
+		{"ECDH-Curve25519", cyclonedx.CryptoAlgorithmProperties{Curve: "Curve25519"}, "EC", true},
+		{"x25519", cyclonedx.CryptoAlgorithmProperties{AlgorithmFamily: "ECDH", Curve: "Curve25519"}, "EC", true},
+		{"Ed25519", cyclonedx.CryptoAlgorithmProperties{AlgorithmFamily: "EdDSA", Curve: "Ed25519"}, "EC", true},
+		{"ECDHE", cyclonedx.CryptoAlgorithmProperties{AlgorithmFamily: "ECDH"}, "EC", true},
+	} {
+		t.Run(test.name+"/"+test.rule, func(t *testing.T) {
+			rule, err := parseTLSRule(test.rule)
+			require.NoError(t, err)
+			allowed, err := rule.allowed(&cyclonedx.Component{
+				Name: test.name,
+				CryptoProperties: &cyclonedx.CryptoProperties{
+					AssetType:           cyclonedx.CryptoAssetTypeAlgorithm,
+					AlgorithmProperties: &test.properties,
+				},
+			})
+			require.NoError(t, err)
+			require.Equal(t, test.allowed, allowed)
+		})
+	}
+
+	// A rule on the size cannot be evaluated without a curve or a size.
+	rule := AlgorithmRestriction{algorithm: "EC", keySizeOperator: keySizeOperatorLower, keySize: 224}
+	_, err := rule.allowed(&cyclonedx.Component{
+		Name: "ECDSA",
+		CryptoProperties: &cyclonedx.CryptoProperties{
+			AssetType:           cyclonedx.CryptoAssetTypeAlgorithm,
+			AlgorithmProperties: &cyclonedx.CryptoAlgorithmProperties{},
+		},
+	})
+	require.Error(t, err)
+}
