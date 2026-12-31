@@ -179,10 +179,14 @@ func (restriction AlgorithmRestriction) allowed(component *cdx.Component) (bool,
 		return false, nil
 	}
 
-	// A size-based rule requires a numeric key size in the BOM.
-	param, err := strconv.Atoi(properties.ParameterSetIdentifier)
-	if err != nil {
-		return false, scannererrors.GetInsufficientInformationError(fmt.Sprintf("missing key size parameter in BOM for rule affecting %v", restriction.algorithm), component.Name)
+	// A size-based rule requires a known curve or a numeric key size in the BOM.
+	param := componentCurve(properties).FieldSizeBits()
+	if param == 0 {
+		var err error
+		param, err = strconv.Atoi(properties.ParameterSetIdentifier)
+		if err != nil {
+			return false, scannererrors.GetInsufficientInformationError(fmt.Sprintf("missing key size parameter in BOM for rule affecting %v", restriction.algorithm), component.Name)
+		}
 	}
 	if param <= 0 || param > 2147483647 {
 		return false, fmt.Errorf("key size is outside the Java integer range: %d", param)

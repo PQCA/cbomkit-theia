@@ -68,7 +68,23 @@ func matchesAlgorithmRestriction(name string, properties *cdx.CryptoAlgorithmPro
 			return true
 		}
 	}
-	return false
+	return wanted == "EC" && usesECKey(name, properties)
+}
+
+func usesECKey(name string, properties *cdx.CryptoAlgorithmProperties) bool {
+	// Java checks EC restrictions against the key, so they also cover ECDSA and ECDH.
+	switch componentCurve(properties) {
+	case cryptography.CurveX25519, cryptography.CurveX448:
+		// Java treats these as XDH keys.
+		return false
+	case "":
+		// ECDHE can use an XDH key when the BOM does not name the curve.
+	default:
+		if matchesAlgorithmRestriction(name, properties, "ECDHE") {
+			return true
+		}
+	}
+	return matchesAlgorithmRestriction(name, properties, "ECDSA") || matchesAlgorithmRestriction(name, properties, "ECDH")
 }
 
 func matchesJavaFamily(wanted, family string) bool {
@@ -82,12 +98,17 @@ func matchesJavaCurve(restriction string, properties *cdx.CryptoAlgorithmPropert
 	if !known {
 		return false
 	}
+	return componentCurve(properties) == wanted
+}
+
+func componentCurve(properties *cdx.CryptoAlgorithmProperties) cryptography.Curve {
+	// CycloneDX 1.7 prefixes the registered curve name with its standard, for example "secg/secp256r1".
 	curveName := properties.Curve
 	if _, registeredName, found := strings.Cut(properties.EllipticCurve, "/"); found {
 		curveName = registeredName
 	}
-	curve, found := cryptography.LookupCurve(curveName)
-	return found && curve == wanted
+	curve, _ := cryptography.LookupCurve(curveName)
+	return curve
 }
 
 func matchesAlgorithmNamePart(part, wanted string) bool {
